@@ -46,3 +46,34 @@ class ModelArchitectureResponse(BaseModel):
     verified: bool
     layers: List[LayerSpec]
     extra_notes: Dict[str, Any] = {}
+
+
+class ConvolutionSimulationRequest(BaseModel):
+    """Input matrix and 3x3 kernel for real mathematical convolution simulation."""
+
+    input_matrix: List[List[float]]
+    kernel: List[List[float]]
+    padding: str = "valid"  # "valid" or "same"
+    apply_relu: bool = True
+    apply_max_pool: bool = True
+
+
+class ConvolutionStep(BaseModel):
+    """Single sliding-window calculation details."""
+
+    out_row: int
+    out_col: int
+    patch: List[List[float]]
+    products: List[List[float]]
+    raw_sum: float
+    relu_value: float
+
+
+class ConvolutionSimulationResponse(BaseModel):
+    """Real mathematical outputs of 2D convolution, ReLU, and 2x2 max pooling."""
+
+    padding: str
+    raw_feature_map: List[List[float]]
+    relu_feature_map: List[List[float]]
+    pooled_feature_map: List[List[float]]
+    steps: List[ConvolutionStep]

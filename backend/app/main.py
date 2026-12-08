@@ -1,5 +1,6 @@
 """FastAPI application entrypoint for Vision AI Laboratory."""
 
+import asyncio
 from contextlib import asynccontextmanager
 from datetime import datetime, timezone
 from typing import AsyncIterator
@@ -9,11 +10,21 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 
+from app.api.routes_dashboard import router as dashboard_router
+from app.api.routes_dataset import router as dataset_router
+from app.api.routes_evaluation import router as evaluation_router
+from app.api.routes_explainability import router as explainability_router
 from app.api.routes_health import router as health_router
+from app.api.routes_model import router as model_router
+from app.api.routes_prediction import router as prediction_router
+from app.api.routes_reports import router as reports_router
+from app.api.routes_training import router as training_router
+from app.api.routes_ws import router as ws_router
 from app.core.config import settings
 from app.core.database import db
 from app.core.logging import get_logger, setup_logging
 from app.schemas.common import ErrorResponse
+from app.services.websocket_manager import ws_manager
 
 setup_logging()
 logger = get_logger(__name__)
@@ -21,9 +32,11 @@ logger = get_logger(__name__)
 
 @asynccontextmanager
 async def lifespan(_: FastAPI) -> AsyncIterator[None]:
-    """Initialize persistent storage directories and SQLite database on startup."""
+    """Initialize persistent storage directories, SQLite database, and telemetry bridge."""
     settings.ensure_directories()
     db.init_db()
+    ws_manager.set_event_loop(asyncio.get_running_loop())
+    ws_manager.ensure_registered()
     logger.info("Vision AI Laboratory backend initialized (storage=%s)", settings.STORAGE_DIR)
     yield
     logger.info("Vision AI Laboratory backend shutting down")
@@ -78,6 +91,15 @@ def create_app() -> FastAPI:
         return JSONResponse(status_code=500, content=payload.model_dump())
 
     app.include_router(health_router)
+    app.include_router(dashboard_router)
+    app.include_router(dataset_router)
+    app.include_router(model_router)
+    app.include_router(training_router)
+    app.include_router(evaluation_router)
+    app.include_router(prediction_router)
+    app.include_router(explainability_router)
+    app.include_router(reports_router)
+    app.include_router(ws_router)
     return app
 
 

@@ -3,11 +3,18 @@
 from typing import Any, Dict, List, Optional
 
 import keras
+import numpy as np
 import tensorflow as tf
 
 from app.core.config import settings
 from app.core.logging import get_logger
-from app.schemas.model import LayerSpec, ModelArchitectureResponse
+from app.schemas.model import (
+    ConvolutionSimulationRequest,
+    ConvolutionSimulationResponse,
+    ConvolutionStep,
+    LayerSpec,
+    ModelArchitectureResponse,
+)
 
 logger = get_logger(__name__)
 
@@ -274,3 +281,63 @@ def get_architecture_spec(model: Optional[keras.Model] = None) -> ModelArchitect
     finally:
         if own_model:
             keras.backend.clear_session()
+
+
+def simulate_convolution(request: ConvolutionSimulationRequest) -> ConvolutionSimulationResponse:
+    """Perform exact 2D 3x3 convolution (CNN cross-correlation), ReLU, and 2x2 max pooling."""
+    mat = np.asarray(request.input_matrix, dtype=np.float64)
+    ker = np.asarray(request.kernel, dtype=np.float64)
+
+    if mat.ndim != 2 or mat.shape[0] < 3 or mat.shape[1] < 3 or mat.shape[0] > 16 or mat.shape[1] > 16:
+        raise ValueError("Input matrix must be 2D with dimensions between 3x3 and 16x16.")
+    if ker.shape != (3, 3):
+        raise ValueError("Kernel must be an exact 3x3 matrix.")
+    if request.padding not in ("valid", "same"):
+        raise ValueError("Padding must be 'valid' or 'same'.")
+
+    padded = np.pad(mat, ((1, 1), (1, 1)), mode="constant", constant_values=0.0) if request.padding == "same" else mat
+    out_h = padded.shape[0] - 2
+    out_w = padded.shape[1] - 2
+
+    raw_map = np.zeros((out_h, out_w), dtype=np.float64)
+    relu_map = np.zeros((out_h, out_w), dtype=np.float64)
+    steps: List[ConvolutionStep] = []
+
+    for r in range(out_h):
+        for c in range(out_w):
+            patch = padded[r : r + 3, c : c + 3]
+            products = patch * ker
+            raw_val = float(np.sum(products))
+            relu_val = max(0.0, raw_val) if request.apply_relu else raw_val
+            raw_map[r, c] = round(raw_val, 6)
+            relu_map[r, c] = round(relu_val, 6)
+            steps.append(
+                ConvolutionStep(
+                    out_row=r,
+                    out_col=c,
+                    patch=[[round(float(v), 4) for v in row] for row in patch],
+                    products=[[round(float(v), 4) for v in row] for row in products],
+                    raw_sum=round(raw_val, 6),
+                    relu_value=round(relu_val, 6),
+                )
+            )
+
+    source_for_pool = relu_map if request.apply_relu else raw_map
+    if request.apply_max_pool and source_for_pool.shape[0] >= 2 and source_for_pool.shape[1] >= 2:
+        ph = source_for_pool.shape[0] // 2
+        pw = source_for_pool.shape[1] // 2
+        pooled = np.zeros((ph, pw), dtype=np.float64)
+        for r in range(ph):
+            for c in range(pw):
+                pooled[r, c] = float(np.max(source_for_pool[2 * r : 2 * r + 2, 2 * c : 2 * c + 2]))
+        pooled_list = [[round(float(v), 6) for v in row] for row in pooled]
+    else:
+        pooled_list = [[round(float(v), 6) for v in row] for row in source_for_pool]
+
+    return ConvolutionSimulationResponse(
+        padding=request.padding,
+        raw_feature_map=[[round(float(v), 6) for v in row] for row in raw_map],
+        relu_feature_map=[[round(float(v), 6) for v in row] for row in relu_map],
+        pooled_feature_map=pooled_list,
+        steps=steps,
+    )
