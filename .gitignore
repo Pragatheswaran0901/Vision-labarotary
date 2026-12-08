@@ -1,0 +1,22 @@
+# Python & virtual environments
+backend/.venv/
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+*$py.class
+.pytest_cache/
+
+# Local runtime storage (datasets, checkpoints, sqlite db, reports)
+backend/storage/
+
+# Node / Frontend
+frontend/node_modules/
+frontend/dist/
+frontend/.vite/
+
+# Environment & OS files
+.env
+.env.local
+.DS_Store
+Thumbs.db
